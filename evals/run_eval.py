@@ -9,6 +9,7 @@ from collections import Counter, defaultdict
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "evals"))
 from agent.agent import run_agent, make_client           # noqa: E402
+from agent.config import deployment                       # noqa: E402
 from agent.tools import ToolBox                           # noqa: E402
 from checks import run_checks, case_passed, parse_verdict  # noqa: E402
 import store                                              # noqa: E402
@@ -33,7 +34,7 @@ def main():
         from agent.fake_client import FakeClient
         client, model = FakeClient(a.offline), f"offline-{a.offline}"
     else:
-        client = make_client(); model = os.environ["AZURE_OPENAI_DEPLOYMENT"]
+        client = make_client(); model = deployment()
     use_judge = a.judge and not a.no_judge and not a.offline
     if use_judge:
         from judge import judge as run_judge

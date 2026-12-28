@@ -32,7 +32,7 @@ pip install -r requirements.txt        # if rdkit fails to install, use Python 3
 copy .env.example .env                 # then fill in your Azure values
 python scripts/prepare.py              # downloads BBBP, trains and saves the model
 python evals/build_golden.py           # only needed to regenerate the golden set
-python -m pytest -q                    # 7 offline tests, no API calls
+python -m pytest -q                    # 8 offline tests, no API calls
 
 python evals/run_eval.py --version v1 --run-id v1-baseline --judge
 python evals/run_eval.py --version v2 --run-id v2-candidate --judge

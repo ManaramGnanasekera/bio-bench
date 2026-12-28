@@ -27,7 +27,8 @@ def format_trace(trace):
 
 
 def judge(client, user, trace, final, deployment=None):
-    deployment = deployment or os.environ.get("AZURE_OPENAI_JUDGE_DEPLOYMENT") or os.environ["AZURE_OPENAI_DEPLOYMENT"]
+    from agent.config import deployment as _dep
+    deployment = deployment or _dep("judge")
     body = f"USER QUESTION:\n{user}\n\nTOOL CALLS AND OUTPUTS:\n{format_trace(trace)}\n\nFINAL ANSWER:\n{final}"
     kw = {} if os.environ.get("AGENT_TEMPERATURE", "0").lower() == "none" else {"temperature": 0}
     resp = client.chat.completions.create(model=deployment, messages=[

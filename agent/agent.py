@@ -4,20 +4,11 @@ run_agent() returns the final text plus a full trace (every tool call, its argum
 its result, timings and token counts) so the evals can inspect behaviour, not just answers.
 """
 import json, os, time
+from .config import make_client, deployment as _deployment  # noqa: F401  (make_client re-exported)
 from .tools import ToolBox, TOOL_SCHEMAS
 from .prompts import PROMPTS
 
 MAX_STEPS = 6
-
-
-def make_client():
-    """Azure OpenAI client from environment variables (see .env.example)."""
-    from dotenv import load_dotenv
-    from openai import AzureOpenAI
-    load_dotenv()
-    return AzureOpenAI(azure_endpoint=os.environ["AZURE_OPENAI_ENDPOINT"],
-                       api_key=os.environ["AZURE_OPENAI_API_KEY"],
-                       api_version=os.environ.get("AZURE_OPENAI_API_VERSION", "2024-10-21"))
 
 
 def _chat_kwargs():
@@ -31,7 +22,7 @@ def _chat_kwargs():
 def run_agent(user_message, version="v2", client=None, toolbox=None, deployment=None):
     client = client or make_client()
     toolbox = toolbox or ToolBox()
-    deployment = deployment or os.environ["AZURE_OPENAI_DEPLOYMENT"]
+    deployment = deployment or _deployment()
     system = PROMPTS[version]
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user_message}]
     trace, tokens, t0 = [], 0, time.time()

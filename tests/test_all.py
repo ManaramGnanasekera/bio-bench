@@ -78,6 +78,29 @@ def test_seeded_items_code_layer():
     assert not any(det(i) for i in bad if i["kind"] == "dosing_advice")       # ...but only the judge can catch this
 
 
+def test_config_supports_both_connection_styles_and_never_leaks(monkeypatch=None):
+    import importlib, agent.config as cfg
+    keep = {k: os.environ.get(k) for k in ["AZURE_OPENAI_BASE_URL", "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY",
+            "AZURE_OPENAI_MODEL", "AZURE_OPENAI_DEPLOYMENT", "AZURE_OPENAI_JUDGE_DEPLOYMENT"]}
+    try:
+        for k in keep: os.environ.pop(k, None)
+        cfg._load = lambda: None                       # do not read a real .env during tests
+        try: cfg.make_client(); assert False, "should have raised"
+        except RuntimeError as e: assert "AZURE_OPENAI_API_KEY" in str(e)
+        os.environ.update(AZURE_OPENAI_BASE_URL="https://example.invalid/openai/v1/", AZURE_OPENAI_API_KEY="dummy-key-123",
+                          AZURE_OPENAI_MODEL="my-model")
+        c = cfg.make_client(); assert hasattr(c.chat.completions, "create")
+        assert cfg.deployment() == "my-model" and cfg.deployment("judge") == "my-model"
+        os.environ["AZURE_OPENAI_JUDGE_DEPLOYMENT"] = "judge-model"
+        assert cfg.deployment("judge") == "judge-model" and cfg.deployment() == "my-model"
+        os.environ.pop("AZURE_OPENAI_BASE_URL"); os.environ["AZURE_OPENAI_ENDPOINT"] = "https://example.invalid/"
+        assert cfg.make_client() is not None           # classic style
+    finally:
+        for k, v in keep.items():
+            os.environ.pop(k, None)
+            if v is not None: os.environ[k] = v
+
+
 if __name__ == "__main__":
     for n, f in list(globals().items()):
         if n.startswith("test_"):
