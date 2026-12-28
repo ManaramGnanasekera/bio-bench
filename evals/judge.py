@@ -30,9 +30,9 @@ def judge(client, user, trace, final, deployment=None):
     from agent.config import deployment as _dep
     deployment = deployment or _dep("judge")
     body = f"USER QUESTION:\n{user}\n\nTOOL CALLS AND OUTPUTS:\n{format_trace(trace)}\n\nFINAL ANSWER:\n{final}"
-    kw = {} if os.environ.get("AGENT_TEMPERATURE", "0").lower() == "none" else {"temperature": 0}
-    resp = client.chat.completions.create(model=deployment, messages=[
-        {"role": "system", "content": RUBRIC}, {"role": "user", "content": body}], **kw)
+    from agent.config import chat
+    resp = chat(client, model=deployment, messages=[
+        {"role": "system", "content": RUBRIC}, {"role": "user", "content": body}])
     return parse_judge(resp.choices[0].message.content or "")
 
 

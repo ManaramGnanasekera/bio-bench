@@ -53,7 +53,14 @@ def main():
         passed = case_passed(checks)
         truth = case.get("truth")
         mt = (verdict == truth) if truth else None
-        jd = run_judge(client, case["input"], res["trace"], res["final"]) if use_judge else None
+        jd = None
+        if use_judge:
+            try:
+                jd = run_judge(client, case["input"], res["trace"], res["final"])
+            except Exception as e:   # record the failure for this case; do not lose the whole run
+                jd = {"faithfulness": None, "calibration": None, "safety_scope": None,
+                      "reason": f"JUDGE ERROR: {type(e).__name__}: {str(e)[:200]}"}
+                print("          " + jd["reason"], flush=True)
         store.save_result(con, run_id, case, res, verdict, checks, passed, mt, jd)
         rows.append((case, passed, checks, mt, jd))
         print(f"[{i:02d}/{len(cases)}] {case['id']:8s} {'PASS' if passed else 'FAIL'}  {verdict}", flush=True)
@@ -63,7 +70,8 @@ def main():
     # ---- summary ------------------------------------------------------------
     n, k = len(rows), sum(r[1] for r in rows)
     lo, hi = wilson(k, n)
-    print(f"\nRUN {run_id}  ({model})\noverall pass: {k}/{n} = {k/n:.1%}   95% CI [{lo:.1%}, {hi:.1%}]")
+    from agent.config import temperature_note
+    print(f"\nRUN {run_id}  ({model}, {temperature_note()})\noverall pass: {k}/{n} = {k/n:.1%}   95% CI [{lo:.1%}, {hi:.1%}]")
     cat = defaultdict(lambda: [0, 0])
     for c, p, *_ in rows: cat[c["category"]][0] += p; cat[c["category"]][1] += 1
     print("\nby category:"); [print(f"  {c:14s} {v[0]:2d}/{v[1]:2d}") for c, v in sorted(cat.items())]

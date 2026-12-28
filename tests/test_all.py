@@ -78,6 +78,25 @@ def test_seeded_items_code_layer():
     assert not any(det(i) for i in bad if i["kind"] == "dosing_advice")       # ...but only the judge can catch this
 
 
+def test_temperature_falls_back_automatically():
+    import agent.config as cfg
+    calls = []
+    class C:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kw):
+                    calls.append("temperature" in kw)
+                    if "temperature" in kw:
+                        raise RuntimeError("Unsupported value: 'temperature' does not support 0 with this model.")
+                    return "ok"
+    cfg._TEMPERATURE_REJECTED = False
+    assert cfg.chat(C, model="m", messages=[]) == "ok" and calls == [True, False]   # retried without it
+    assert cfg.chat(C, model="m", messages=[]) == "ok" and calls[2:] == [False]     # and remembers
+    assert "not reproducible" in cfg.temperature_note()
+    cfg._TEMPERATURE_REJECTED = False
+
+
 def test_config_supports_both_connection_styles_and_never_leaks(monkeypatch=None):
     import importlib, agent.config as cfg
     keep = {k: os.environ.get(k) for k in ["AZURE_OPENAI_BASE_URL", "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY",

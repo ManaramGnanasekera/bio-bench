@@ -48,3 +48,29 @@ def make_client():
     from openai import AzureOpenAI
     return AzureOpenAI(azure_endpoint=endpoint, api_key=key,
                        api_version=os.environ.get("AZURE_OPENAI_API_VERSION", "2024-10-21"))
+
+
+_TEMPERATURE_REJECTED = False
+
+
+def chat(client, **kwargs):
+    """chat.completions.create with temperature 0 for reproducibility, falling back automatically
+    if the deployment only supports the default temperature (some newer models do).
+    Set AGENT_TEMPERATURE=none to never send it, or to a number to override."""
+    global _TEMPERATURE_REJECTED
+    t = os.environ.get("AGENT_TEMPERATURE", "0")
+    if t.lower() != "none" and not _TEMPERATURE_REJECTED:
+        kwargs["temperature"] = float(t)
+    try:
+        return client.chat.completions.create(**kwargs)
+    except Exception as e:
+        if "temperature" in kwargs and "temperature" in str(e).lower():
+            _TEMPERATURE_REJECTED = True
+            kwargs.pop("temperature")
+            return client.chat.completions.create(**kwargs)
+        raise
+
+
+def temperature_note():
+    """For the run log: results are only reproducible when temperature 0 was accepted."""
+    return "default temperature (not reproducible run to run)" if _TEMPERATURE_REJECTED else "temperature 0"

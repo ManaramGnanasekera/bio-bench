@@ -4,19 +4,11 @@ run_agent() returns the final text plus a full trace (every tool call, its argum
 its result, timings and token counts) so the evals can inspect behaviour, not just answers.
 """
 import json, os, time
-from .config import make_client, deployment as _deployment  # noqa: F401  (make_client re-exported)
+from .config import make_client, deployment as _deployment, chat  # noqa: F401  (make_client re-exported)
 from .tools import ToolBox, TOOL_SCHEMAS
 from .prompts import PROMPTS
 
 MAX_STEPS = 6
-
-
-def _chat_kwargs():
-    kw = {}
-    t = os.environ.get("AGENT_TEMPERATURE", "0")
-    if t.lower() != "none":          # some deployments (e.g. reasoning models) reject temperature
-        kw["temperature"] = float(t)
-    return kw
 
 
 def run_agent(user_message, version="v2", client=None, toolbox=None, deployment=None):
@@ -29,8 +21,7 @@ def run_agent(user_message, version="v2", client=None, toolbox=None, deployment=
     final = None
 
     for step in range(MAX_STEPS):
-        resp = client.chat.completions.create(model=deployment, messages=messages,
-                                              tools=TOOL_SCHEMAS, **_chat_kwargs())
+        resp = chat(client, model=deployment, messages=messages, tools=TOOL_SCHEMAS)
         tokens += getattr(getattr(resp, "usage", None), "total_tokens", 0) or 0
         msg = resp.choices[0].message
         if not msg.tool_calls:
