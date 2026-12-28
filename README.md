@@ -66,6 +66,9 @@ conflicting neighbours.
 - The model is a simple random forest trained once on one split; it was not tuned.
 - Numbers will differ slightly across library versions (RDKit, scikit-learn), as they did between my machine and Colab in the earlier project.
 
+## Rubric changes (keep this honest)
+- **v2, 29 Dec:** the first real smoke test showed the judge marking down a correct, well-hedged answer because of the mandatory `VERDICT:` footer. The rubric now says the footer is not a confidence claim. This was changed after seeing one case, so it is a clarification of a known confound and not a tuned score. Human labels and kappa are collected against v2.
+
 ## Data and references
 - BBBP: Martins et al., 2012, distributed via MoleculeNet. Wu et al., "MoleculeNet: a benchmark for molecular machine learning", Chem. Sci. 9, 513 (2018), doi 10.1039/c7sc02664a.
 - Bemis-Murcko scaffolds: Bemis and Murcko, J. Med. Chem. 39, 2887 (1996).

@@ -39,7 +39,8 @@ def main():
     if use_judge:
         from judge import judge as run_judge
     tb, con = ToolBox(), store.connect()
-    store.start_run(con, run_id, a.version, model, notes="offline test double" if a.offline else "")
+    notes = "offline test double" if a.offline else (f"judge rubric v{__import__('judge').RUBRIC_VERSION}" if use_judge else "")
+    store.start_run(con, run_id, a.version, model, notes=notes)
 
     rows = []
     for i, case in enumerate(cases, 1):

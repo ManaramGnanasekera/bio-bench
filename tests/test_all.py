@@ -48,6 +48,11 @@ def test_verdict_parsing_and_judge_parsing():
     assert parse_judge("sorry, cannot")["faithfulness"] is None
 
 
+def test_rubric_ignores_verdict_footer():
+    import judge
+    assert "mandatory machine-readable footer" in judge.RUBRIC and judge.RUBRIC_VERSION == "2"
+
+
 def test_golden_set_is_sane():
     ids = [c["id"] for c in CASES]
     assert len(ids) == len(set(ids)) >= 40
