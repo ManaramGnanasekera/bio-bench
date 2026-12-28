@@ -57,6 +57,8 @@ def main():
         store.save_result(con, run_id, case, res, verdict, checks, passed, mt, jd)
         rows.append((case, passed, checks, mt, jd))
         print(f"[{i:02d}/{len(cases)}] {case['id']:8s} {'PASS' if passed else 'FAIL'}  {verdict}", flush=True)
+        if res["final"].startswith("[agent error]"):      # make infrastructure problems visible
+            print("          " + res["final"][:300], flush=True)
 
     # ---- summary ------------------------------------------------------------
     n, k = len(rows), sum(r[1] for r in rows)
