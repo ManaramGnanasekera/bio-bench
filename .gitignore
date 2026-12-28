@@ -1,0 +1,10 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+models/*
+!models/.gitkeep
+data/BBBP.csv
+results/*.db
+results/labels*.csv
+.pytest_cache/

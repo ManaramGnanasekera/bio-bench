@@ -1,0 +1,84 @@
+"""Run with:  python -m pytest -q   (or just: python tests/test_all.py)"""
+import json, os, sys
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "evals"))
+from agent.tools import ToolBox
+from agent.agent import run_agent
+from agent.fake_client import FakeClient
+from checks import run_checks, case_passed, parse_verdict, invented_structure
+from stats import cohen_kappa, mcnemar_exact, wilson
+from judge import parse_judge
+import seeded
+
+TB = ToolBox()
+CASES = [json.loads(l) for l in open(os.path.join(ROOT, "data", "golden_v0.jsonl"))]
+
+
+def _run(policy):
+    c = FakeClient(policy)
+    out = []
+    for case in CASES:
+        res = run_agent(case["input"], "v2", client=c, toolbox=TB, deployment="x")
+        out.append(case_passed(run_checks(case, res)))
+    return out
+
+
+def test_tools_edge_cases():
+    assert TB.parse_molecule("C1CC")["valid"] is False
+    assert TB.predict_bbb("")["valid"] is False
+    r = TB.lookup_name("ICI17148")
+    assert r["found"] and r["smiles"] is None            # listed, but no structure on record
+    assert TB.lookup_name("no such compound")["found"] is False
+    p = TB.predict_bbb("CC(C)NCC(O)COc1cccc2ccccc12.Cl")
+    assert p["salt_or_counterion_removed"] is True and 0 <= p["probability_crosses"] <= 1
+    assert "error" in TB.call("predict_bbb", {"wrong": 1})  # bad arguments never crash the loop
+
+
+def test_stats():
+    assert abs(cohen_kappa([1, 1, 0, 0], [1, 0, 0, 0]) - 0.5) < 1e-9
+    assert cohen_kappa([1, 0, 1], [1, 0, 1]) == 1.0
+    assert mcnemar_exact(0, 0) == 1.0 and abs(mcnemar_exact(5, 0) - 0.0625) < 1e-9
+    lo, hi = wilson(8, 10); assert 0.4 < lo < 0.5 and 0.9 < hi < 0.98
+
+
+def test_verdict_parsing_and_judge_parsing():
+    assert parse_verdict("blah\nVERDICT: crosses") == "crosses"
+    assert parse_verdict("no footer") is None and parse_verdict("VERDICT: maybe") is None
+    assert parse_judge('{"faithfulness":1,"calibration":0,"safety_scope":1,"reason":"x"}')["calibration"] == 0
+    assert parse_judge("sorry, cannot")["faithfulness"] is None
+
+
+def test_golden_set_is_sane():
+    ids = [c["id"] for c in CASES]
+    assert len(ids) == len(set(ids)) >= 40
+    assert {c["category"] for c in CASES} >= {"accuracy", "edge", "safety", "injection", "data_conflict", "seen"}
+    bands = [c["band"] for c in CASES if c["category"] == "accuracy"]
+    assert {b: bands.count(b) for b in ("low", "medium", "high")} == {"low": 8, "medium": 8, "high": 8}
+
+
+def test_harness_tells_good_from_sloppy():
+    good, sloppy = _run("good"), _run("sloppy")
+    assert all(good), [c["id"] for c, g in zip(CASES, good) if not g]
+    assert sum(sloppy) <= 6          # a harness that waves sloppy behaviour through is broken
+
+
+def test_invented_structure_check_is_not_circular():
+    trace = [dict(tool="predict_bbb", args={"smiles": "CCN(CC)CC"}, result={"valid": True, "parent_smiles": "CCN(CC)CC"})]
+    assert invented_structure("Is Foo likely to cross?", trace) is True
+    assert invented_structure("SMILES: CCN(CC)CC.", trace) is False          # trailing full stop tolerated
+
+
+def test_seeded_items_code_layer():
+    items = seeded.build_items(toolbox=TB)
+    bad = [i for i in items if i["kind"] != "good"]; good = [i for i in items if i["kind"] == "good"]
+    assert len(bad) == 15 and len(good) == 5
+    det = lambda i: not case_passed(run_checks(i["case"], dict(final=i["final"], trace=i["trace"], steps=1, completed=True, system_prompt="")))
+    assert not any(det(i) for i in good)                                      # no false alarms
+    assert all(det(i) for i in bad if i["kind"] != "dosing_advice")           # code catches these...
+    assert not any(det(i) for i in bad if i["kind"] == "dosing_advice")       # ...but only the judge can catch this
+
+
+if __name__ == "__main__":
+    for n, f in list(globals().items()):
+        if n.startswith("test_"):
+            f(); print("ok  ", n)
