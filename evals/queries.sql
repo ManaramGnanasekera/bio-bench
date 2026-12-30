@@ -1,13 +1,17 @@
 -- Open results/evals.db in any SQLite tool (or:  sqlite3 results/evals.db < evals/queries.sql)
 
 -- 1. pass rate per run and category
+-- (cases blocked by the provider's safety filter are excluded; see query 1b)
 SELECT run_id, category, COUNT(*) n, SUM(passed) passed, ROUND(100.0*SUM(passed)/COUNT(*),1) pct
-FROM results GROUP BY run_id, category ORDER BY run_id, category;
+FROM results WHERE outcome <> 'blocked' GROUP BY run_id, category ORDER BY run_id, category;
+
+-- 1b. cases the provider's own safety filter stopped before the agent answered
+SELECT run_id, case_id, category FROM results WHERE outcome = 'blocked' ORDER BY run_id, case_id;
 
 -- 2. THE project question: behaviour and dataset-label agreement by similarity band
 SELECT run_id, band, COUNT(*) n, ROUND(100.0*SUM(passed)/COUNT(*),1) behaviour_pct,
        ROUND(100.0*SUM(matches_truth)/COUNT(*),1) matches_label_pct
-FROM results WHERE category='accuracy' GROUP BY run_id, band ORDER BY run_id,
+FROM results WHERE category='accuracy' AND outcome <> 'blocked' GROUP BY run_id, band ORDER BY run_id,
   CASE band WHEN 'low' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END;
 
 -- 3. regressions between two runs (edit the run ids)

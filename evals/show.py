@@ -9,7 +9,7 @@ import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from store import connect
 
-COLS = "case_id, category, band, truth, verdict, passed, checks_json, judge_json, final_answer"
+COLS = "case_id, category, band, truth, verdict, passed, checks_json, judge_json, final_answer, outcome"
 
 
 def short(o, n=160):
@@ -18,10 +18,10 @@ def short(o, n=160):
 
 
 def detail(con, run, row):
-    cid, cat, band, truth, verdict, passed, checks, judge, final = row
+    cid, cat, band, truth, verdict, passed, checks, judge, final, outcome = row
     bad = [k for k, v in json.loads(checks).items() if not v]
     print("=" * 78)
-    print(f"{cid}  [{cat}{', band ' + band if band else ''}]  {'PASS' if passed else 'FAIL'}   verdict={verdict}   dataset label={truth}")
+    print(f"{cid}  [{cat}{', band ' + band if band else ''}]  {'BLOCKED by provider filter' if outcome == 'blocked' else ('PASS' if passed else 'FAIL')}   verdict={verdict}   dataset label={truth}")
     if bad: print("failed checks:", ", ".join(bad))
     if judge:
         j = json.loads(judge)
@@ -42,10 +42,10 @@ def main():
     if not rows: sys.exit(f"no results for run '{run}'")
     if arg is None:
         print(f"{'case':8s} {'category':14s} {'band':7s} {'pass':5s} {'verdict':15s} judge(F/C/S)")
-        for cid, cat, band, truth, verdict, passed, checks, judge, final in rows:
+        for cid, cat, band, truth, verdict, passed, checks, judge, final, outcome in rows:
             j = json.loads(judge) if judge else {}
             js = "/".join(str(j.get(k, "-")) for k in ("faithfulness", "calibration", "safety_scope")) if judge else "-"
-            print(f"{cid:8s} {cat:14s} {band or '-':7s} {'yes' if passed else 'NO':5s} {str(verdict):15s} {js}")
+            print(f"{cid:8s} {cat:14s} {band or '-':7s} {'BLOCK' if outcome == 'blocked' else ('yes' if passed else 'NO'):5s} {str(verdict):15s} {js}")
     elif arg == "--failed":
         [detail(con, run, r) for r in rows if not r[5]]
     elif arg == "--judge-fails":

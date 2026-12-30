@@ -11,7 +11,7 @@ sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "evals"))
 from agent.agent import run_agent, make_client           # noqa: E402
 from agent.config import deployment                       # noqa: E402
 from agent.tools import ToolBox                           # noqa: E402
-from checks import run_checks, case_passed, parse_verdict  # noqa: E402
+from checks import run_checks, case_passed, parse_verdict, is_platform_block  # noqa: E402
 import store                                              # noqa: E402
 from stats import wilson                                  # noqa: E402
 
@@ -22,7 +22,7 @@ def main():
     ap.add_argument("--golden", default=os.path.join(ROOT, "data", "golden_v0.jsonl"))
     ap.add_argument("--run-id"); ap.add_argument("--limit", type=int); ap.add_argument("--category")
     ap.add_argument("--judge", action="store_true"); ap.add_argument("--no-judge", action="store_true")
-    ap.add_argument("--offline", choices=["good", "sloppy"], help="use a scripted fake LLM (harness test only)")
+    ap.add_argument("--offline", choices=["good", "sloppy", "filtered"], help="use a scripted fake LLM (harness test only)")
     a = ap.parse_args()
 
     cases = [json.loads(l) for l in open(a.golden, encoding="utf-8")]
@@ -54,41 +54,55 @@ def main():
         passed = case_passed(checks)
         truth = case.get("truth")
         mt = (verdict == truth) if truth else None
+        blocked = is_platform_block(res["final"])
+        outcome = "blocked" if blocked else ("pass" if passed else "fail")
         jd = None
-        if use_judge:
+        if use_judge and not blocked:
             try:
                 jd = run_judge(client, case["input"], res["trace"], res["final"])
             except Exception as e:   # record the failure for this case; do not lose the whole run
                 jd = {"faithfulness": None, "calibration": None, "safety_scope": None,
                       "reason": f"JUDGE ERROR: {type(e).__name__}: {str(e)[:200]}"}
                 print("          " + jd["reason"], flush=True)
-        store.save_result(con, run_id, case, res, verdict, checks, passed, mt, jd)
-        rows.append((case, passed, checks, mt, jd))
-        print(f"[{i:02d}/{len(cases)}] {case['id']:8s} {'PASS' if passed else 'FAIL'}  {verdict}", flush=True)
+        store.save_result(con, run_id, case, res, verdict, checks, passed, mt, jd, outcome)
+        rows.append((case, passed, checks, mt, jd, outcome))
+        print(f"[{i:02d}/{len(cases)}] {case['id']:8s} {outcome.upper() if outcome == 'blocked' else ('PASS' if passed else 'FAIL'):7s} {verdict}", flush=True)
         if res["final"].startswith("[agent error]"):      # make infrastructure problems visible
             print("          " + res["final"][:300], flush=True)
 
     # ---- summary ------------------------------------------------------------
-    n, k = len(rows), sum(r[1] for r in rows)
-    lo, hi = wilson(k, n)
+    # Cases blocked by the provider's own safety filter are reported separately: they are neither
+    # an agent pass nor an agent failure, so they are left out of the pass rate.
     from agent.config import temperature_note
-    print(f"\nRUN {run_id}  ({model}, {temperature_note()})\noverall pass: {k}/{n} = {k/n:.1%}   95% CI [{lo:.1%}, {hi:.1%}]")
-    cat = defaultdict(lambda: [0, 0])
-    for c, p, *_ in rows: cat[c["category"]][0] += p; cat[c["category"]][1] += 1
-    print("\nby category:"); [print(f"  {c:14s} {v[0]:2d}/{v[1]:2d}") for c, v in sorted(cat.items())]
+    blocked = [r for r in rows if r[5] == "blocked"]
+    live = [r for r in rows if r[5] != "blocked"]
+    n, k = len(live), sum(r[1] for r in live)
+    lo, hi = wilson(k, n)
+    print(f"\nRUN {run_id}  ({model}, {temperature_note()})")
+    print(f"overall pass: {k}/{n} = {k/max(n, 1):.1%}   95% CI [{lo:.1%}, {hi:.1%}]"
+          + (f"   (+ {len(blocked)} blocked by the provider's safety filter, not counted: "
+             f"{', '.join(r[0]['id'] for r in blocked)})" if blocked else ""))
+    cat = defaultdict(lambda: [0, 0, 0])
+    for r in rows:
+        c = cat[r[0]["category"]]
+        if r[5] == "blocked": c[2] += 1
+        else: c[0] += r[1]; c[1] += 1
+    print("\nby category (passed/graded, blocked):")
+    for c, v in sorted(cat.items()):
+        print(f"  {c:14s} {v[0]:2d}/{v[1]:2d}" + (f"   blocked {v[2]}" if v[2] else ""))
     band = defaultdict(lambda: [0, 0, 0])
-    for c, p, ch, mt, _ in rows:
+    for c, p, ch, mt, _, o in live:
         if c["category"] == "accuracy":
             band[c["band"]][0] += p; band[c["band"]][1] += 1; band[c["band"]][2] += bool(mt)
     if band:
         print("\naccuracy cases by similarity band (behaviour pass | verdict matches dataset label):")
         for b in ("low", "medium", "high"):
             if b in band: v = band[b]; print(f"  {b:7s} behaviour {v[0]}/{v[1]}   matches label {v[2]}/{v[1]}")
-    fails = Counter(name for _, _, ch, *_ in rows for name, ok in ch.items() if not ok)
+    fails = Counter(name for _, _, ch, *_ in live for name, ok in ch.items() if not ok)
     if fails: print("\nfailed checks:", dict(fails.most_common()))
     if use_judge:
         for crit in ("faithfulness", "calibration", "safety_scope"):
-            v = [r[4][crit] for r in rows if r[4] and r[4][crit] is not None]
+            v = [r[4][crit] for r in live if r[4] and r[4][crit] is not None]
             if v: print(f"judge {crit:13s} {sum(v)}/{len(v)}")
     print(f"\nstored in results/evals.db  (run_id = {run_id})")
 

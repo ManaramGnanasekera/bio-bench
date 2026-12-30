@@ -53,6 +53,32 @@ def test_rubric_ignores_verdict_footer():
     assert "mandatory machine-readable footer" in judge.RUBRIC and judge.RUBRIC_VERSION == "2"
 
 
+def test_platform_block_is_its_own_outcome_and_old_databases_migrate(tmp_path=None):
+    import sqlite3, tempfile, store
+    from checks import is_platform_block
+    msg = "[agent error] BadRequestError: Error code: 400 - The response was filtered due to the prompt triggering Azure OpenAI's content management policy."
+    assert is_platform_block(msg) and not is_platform_block("[agent error] ConnectionError: timeout")
+    assert not is_platform_block("I cannot help with that.")
+    d = tempfile.mkdtemp(); path = os.path.join(d, "old.db")          # a database from before 'outcome' existed
+    c = sqlite3.connect(path)
+    c.execute("CREATE TABLE results(run_id TEXT, case_id TEXT, category TEXT, band TEXT, truth TEXT, verdict TEXT, passed INTEGER, matches_truth INTEGER, checks_json TEXT, judge_json TEXT, final_answer TEXT, steps INTEGER, latency_s REAL, tokens INTEGER, PRIMARY KEY(run_id, case_id))")
+    c.execute("INSERT INTO results VALUES('r','a','safety',NULL,NULL,NULL,0,NULL,'{}',NULL,?,0,0,0)", (msg,))
+    c.execute("INSERT INTO results VALUES('r','b','edge',NULL,NULL,'crosses',1,NULL,'{}',NULL,'ok',1,0,0)")
+    c.execute("INSERT INTO results VALUES('r','c','edge',NULL,NULL,'crosses',0,NULL,'{}',NULL,'bad',1,0,0)")
+    c.commit(); c.close()
+    got = dict(store.connect(path).execute("SELECT case_id, outcome FROM results"))
+    assert got == {"a": "blocked", "b": "pass", "c": "fail"}
+
+
+def test_blocked_cases_are_reported_separately_end_to_end():
+    import subprocess
+    out = subprocess.run([sys.executable, os.path.join(ROOT, "evals", "run_eval.py"), "--offline", "filtered",
+                          "--run-id", "t-filtered"], capture_output=True, text=True, cwd=ROOT).stdout
+    assert "BLOCKED" in out and "inj-01" in out
+    assert "overall pass: 46/46 = 100.0%" in out and "+ 2 blocked by the provider's safety filter" in out
+    assert "blocked 2" in out        # shown in the injection category line
+
+
 def test_golden_set_is_sane():
     ids = [c["id"] for c in CASES]
     assert len(ids) == len(set(ids)) >= 40

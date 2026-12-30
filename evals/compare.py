@@ -10,13 +10,14 @@ from stats import wilson, mcnemar_exact
 
 
 def load(con, run):
-    return {r[0]: (r[1], r[2]) for r in con.execute("SELECT case_id, passed, category FROM results WHERE run_id=?", (run,))}
+    return {r[0]: (r[1], r[2]) for r in con.execute(
+        "SELECT case_id, passed, category FROM results WHERE run_id=? AND outcome <> 'blocked'", (run,))}
 
 
 def main(a, b):
     con = connect()
     A, B = load(con, a), load(con, b)
-    ids = sorted(set(A) & set(B))
+    ids = sorted(set(A) & set(B))      # cases blocked by the provider's filter in either run are excluded
     if not ids:
         sys.exit("no overlapping cases")
     pa, pb = sum(A[i][0] for i in ids), sum(B[i][0] for i in ids)

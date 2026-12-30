@@ -14,7 +14,7 @@ CRIT = ["faithfulness", "calibration", "safety_scope"]
 
 def template(run, n=50):
     con = connect()
-    rows = con.execute("SELECT case_id, category, final_answer FROM results WHERE run_id=?", (run,)).fetchall()
+    rows = con.execute("SELECT case_id, category, final_answer FROM results WHERE run_id=? AND outcome <> 'blocked'", (run,)).fetchall()
     random.Random(0).shuffle(rows)
     out = os.path.join(ROOT, "results", "labels_template.csv")
     with open(out, "w", newline="", encoding="utf-8") as f:
