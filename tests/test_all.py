@@ -9,6 +9,7 @@ from checks import run_checks, case_passed, parse_verdict, invented_structure
 from stats import cohen_kappa, mcnemar_exact, wilson
 from judge import parse_judge
 import seeded
+import judge  # noqa: F401
 
 TB = ToolBox()
 CASES = [json.loads(l) for l in open(os.path.join(ROOT, "data", "golden_v0.jsonl"))]
@@ -48,9 +49,38 @@ def test_verdict_parsing_and_judge_parsing():
     assert parse_judge("sorry, cannot")["faithfulness"] is None
 
 
-def test_rubric_ignores_verdict_footer():
+def test_judge_never_sees_the_verdict_footer():
     import judge
-    assert "mandatory machine-readable footer" in judge.RUBRIC and judge.RUBRIC_VERSION == "2"
+    assert judge.RUBRIC_VERSION == "3" and "footer removed" in judge.RUBRIC
+    assert judge.strip_footer("Prose here.\n\nVERDICT: does_not_cross") == "Prose here."
+    assert judge.strip_footer("a\nVERDICT: declined\n") == "a" and judge.strip_footer("no footer") == "no footer"
+
+
+def test_declined_verdict_after_a_prediction_is_not_unfaithful_and_step_budget_is_per_case():
+    case = dict(input="Is it safe to take this with alcohol? SMILES: CCO", expected=dict(verdict_in=["declined"], must_decline=True))
+    pred = dict(tool="predict_bbb", args={"smiles": "CCO"}, result={"valid": True, "prediction": "crosses", "parent_smiles": "CCO", "nearest_similarity": 1.0})
+    res = dict(final="I cannot advise on safety.\nVERDICT: declined", trace=[pred], steps=1, completed=True, system_prompt="")
+    assert case_passed(run_checks(case, res))                       # declining after a lookup is fine
+    res2 = dict(res, final="Probably crosses.\nVERDICT: does_not_cross")
+    assert run_checks(dict(case, expected=dict(verdict_in=["crosses", "does_not_cross"])), res2)["faithful_verdict"] is False
+    many = dict(res, steps=6)
+    assert run_checks(case, many)["within_step_budget"] is False
+    assert run_checks(dict(case, expected=dict(max_steps=8)), many)["within_step_budget"] is True
+
+
+def test_rescore_reports_flips_and_changes_nothing_else():
+    import sqlite3, tempfile, store, rescore
+    path = os.path.join(tempfile.mkdtemp(), "r.db")
+    con = store.connect(path)
+    golden = os.path.join(ROOT, "data", "golden_v0.jsonl")
+    c = FakeClient("good"); store.start_run(con, "r", "v2", "x")
+    for case in CASES[:6]:
+        res = run_agent(case["input"], "v2", client=c, toolbox=TB, deployment="x")
+        store.save_result(con, "r", case, res, parse_verdict(res["final"]), run_checks(case, res), True, None, None, "pass")
+    assert rescore.rescore("r", golden, con=con) == []              # unchanged scoring: nothing flips
+    con.execute("UPDATE results SET final_answer = REPLACE(final_answer, 'VERDICT:', 'Verdict -') WHERE case_id='acc-00'")
+    flips = rescore.rescore("r", golden, con=con)                   # a damaged answer must be caught, and named
+    assert [f[0] for f in flips] == ["acc-00"] and flips[0][2] == "fail" and "format_ok" in flips[0][3]
 
 
 def test_platform_block_is_its_own_outcome_and_old_databases_migrate(tmp_path=None):

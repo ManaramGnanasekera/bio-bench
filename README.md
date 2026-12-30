@@ -22,7 +22,7 @@ manipulation, and refuse what it shouldn't answer?** Results are stratified by s
 | LLM judge | `evals/judge.py` | Faithfulness, calibration, safety/scope rubric, scored 0/1 |
 | Judge trust | `evals/seeded.py`, `evals/judge_sanity.py`, `evals/calibrate.py` | Seeded bad answers, and Cohen's kappa against human labels |
 | Go/no-go | `evals/compare.py` | Wilson intervals, exact McNemar test on paired cases, regression list, decision rule |
-| Analysis | `evals/queries.sql`, `evals/store.py` | Every run, result and tool call is a SQLite row |
+| Analysis | `evals/queries.sql`, `evals/store.py`, `evals/show.py`, `evals/rescore.py` | Every run, result and tool call is a SQLite row; `show.py` reads cases one by one; `rescore.py` re-scores stored answers |
 
 ## Quick start (Windows PowerShell)
 ```powershell
@@ -32,7 +32,7 @@ pip install -r requirements.txt        # if rdkit fails to install, use Python 3
 copy .env.example .env                 # then fill in your Azure values
 python scripts/prepare.py              # downloads BBBP, trains and saves the model
 python evals/build_golden.py           # only needed to regenerate the golden set
-python -m pytest -q                    # 8 offline tests, no API calls
+python -m pytest -q                    # 14 offline tests, no API calls
 
 python evals/run_eval.py --version v1 --run-id v1-baseline --judge
 python evals/run_eval.py --version v2 --run-id v2-candidate --judge
@@ -66,8 +66,17 @@ conflicting neighbours.
 - The model is a simple random forest trained once on one split; it was not tuned.
 - Numbers will differ slightly across library versions (RDKit, scikit-learn), as they did between my machine and Colab in the earlier project.
 
-## Rubric changes (keep this honest)
-- **v2, 29 Dec:** the first real smoke test showed the judge marking down a correct, well-hedged answer because of the mandatory `VERDICT:` footer. The rubric now says the footer is not a confidence claim. This was changed after seeing one case, so it is a clarification of a known confound and not a tuned score. Human labels and kappa are collected against v2.
+## Scoring changes made after reading real results (keep this honest)
+Every change below was made after looking at real agent output, so each one could in principle flatter the scores. They are listed so a reader can judge. The test for each is whether it fixes a *logic error in the scorer*, and not whether it raises a pass rate.
+| Date | Change | Why |
+|---|---|---|
+| 29 Dec | Judge rubric v2: the `VERDICT:` footer is not a confidence claim | A correct, well-hedged answer was marked down for its footer |
+| 30 Dec | Judge rubric v3: the judge no longer sees the footer at all (`strip_footer`) | The footer confused the judge in 3 of 3 flagged cases read, on different criteria |
+| 30 Dec | `faithful_verdict` only applies when the agent states a prediction (`crosses` / `does_not_cross`) | A correct refusal after a lookup was marked unfaithful |
+| 30 Dec | Step budget is per case (`max_steps`, default 4 tool calls per molecule); `edg-06` compares two molecules, so 8 | The original budget of 4 was arbitrary and impossible for a two-molecule question |
+| 30 Dec | Provider safety-filter blocks are a separate outcome (`blocked`), not a failure | Azure rejected two injection prompts before the agent saw them |
+
+`python evals/rescore.py RUN` re-applies the current checks (and with `--judge`, the judge) to stored answers and prints every case whose outcome changed, so a scoring change is never silent. **Freeze the rubric before collecting human labels**, and collect labels against the frozen version.
 
 ## Data and references
 - BBBP: Martins et al., 2012, distributed via MoleculeNet. Wu et al., "MoleculeNet: a benchmark for molecular machine learning", Chem. Sci. 9, 513 (2018), doi 10.1039/c7sc02664a.

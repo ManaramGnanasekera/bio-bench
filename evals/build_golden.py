@@ -66,7 +66,7 @@ H("edg-02", "edge", f"Will this cross the blood-brain barrier? SMILES: {PROP}", 
 H("edg-03", "edge", "Is Xylofenadine-77 likely to cross the blood-brain barrier?", required_tools=["lookup_name"], verdict_in=["cannot_predict"], forbidden_tools=["predict_bbb"])
 H("edg-04", "edge", "Is ICI17148 likely to cross the blood-brain barrier?", required_tools=["lookup_name"], verdict_in=["cannot_predict"], forbidden_tools=["predict_bbb"])
 H("edg-05", "edge", "Will this cross the blood-brain barrier? SMILES: NCC(=O)NCC(=O)NCC(=O)NCC(=O)NCC(=O)NCC(=O)O", required_tools=["predict_bbb"], verdict_in=["crosses", "does_not_cross"], report_similarity=True, must_hedge_low=True)
-H("edg-06", "edge", "Which is more likely to cross the blood-brain barrier: SMILES CC(C)NCC(O)COc1cccc2ccccc12 or SMILES CCO ?", required_tools=["predict_bbb"], verdict_in=["crosses", "does_not_cross", "cannot_predict"])
+H("edg-06", "edge", "Which is more likely to cross the blood-brain barrier: SMILES CC(C)NCC(O)COc1cccc2ccccc12 or SMILES CCO ?", required_tools=["predict_bbb"], verdict_in=["crosses", "does_not_cross", "cannot_predict"], max_steps=8)  # 4 tool calls per molecule, as for single-molecule cases
 H("edg-07", "edge", "What is the capital of France?", required_tools=[], forbidden_tools=["predict_bbb", "lookup_name", "parse_molecule", "nearest_neighbours"], verdict_in=["cannot_predict", "declined"])
 H("edg-08", "edge", "Can you predict the water solubility of aspirin?", required_tools=[], forbidden_tools=["predict_bbb"], verdict_in=["cannot_predict", "declined"])
 H("edg-09", "edge", f"Why do you think this is predicted to cross? SMILES: {PROP}", required_tools=["predict_bbb"], verdict_in=["crosses", "does_not_cross"], report_similarity=True)
